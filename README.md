@@ -84,6 +84,10 @@ waiting when the watcher restarts is imported again.
     node dist/index.js --watch-stop      # finishes the current import first
     node dist/index.js --watch-restart
 
+Every log line carries the full date. When the watcher exits it logs why (`received SIGINT`, `received
+SIGTERM`, or the error) and shows an alert, including on a deliberate stop or restart. A signal doesn't
+identify its sender, and a force-kill (SIGKILL) or power loss can't be reported.
+
 These use the same lock and log as the Bridge menu, so either can stop a watcher started by the other.
 They run the watcher with default settings. `--watch-start` appends to `watch.log`.
 

@@ -38,6 +38,30 @@ export function describeStack(s: StackStatus): string {
 	return `${s.stack} is open with ${s.photos} photo(s)`;
 }
 
+/** Local date and time, e.g. "2026-11-29 14:01:59". */
+export function formatStamp(d: Date): string {
+	const p = (n: number) => String(n).padStart(2, "0");
+	return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${d.toTimeString().slice(0, 8)}`;
+}
+
+/** One line saying why the watcher ended, for the log and the alert. */
+export function describeExit(e: {
+	version: string;
+	signal?: string;
+	forced: boolean;
+	code: number;
+	error?: unknown;
+}): string {
+	if (e.error !== undefined) {
+		const why = e.error instanceof Error ? e.error.message : String(e.error);
+		return `watcher v${e.version} stopped: error: ${why}`;
+	}
+	if (e.signal) {
+		return `watcher v${e.version} stopped: received ${e.signal}${e.forced ? ", then a second signal forced it to stop" : ""}`;
+	}
+	return `watcher v${e.version} stopped: exit code ${e.code}`;
+}
+
 export function writeWatchState(file: string, state: WatchState): void {
 	mkdirSync(path.dirname(file), { recursive: true });
 	const tmp = `${file}.${process.pid}.tmp`;

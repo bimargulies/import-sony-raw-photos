@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -11,6 +11,8 @@ import { acquireLock } from "./lock.js";
 import { watchLoop } from "./watch.js";
 import {
 	clearWatchState,
+	describeExit,
+	formatStamp,
 	startWatcher,
 	stopWatcher,
 	watchStatus,
@@ -21,12 +23,17 @@ import {
 // package.json is the single source of truth for the version (dist/ and src/ both sit beside it).
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
 
-const stamp = () => new Date().toTimeString().slice(0, 8);
 
 /** Non-blocking macOS alert so a background watcher can get the user's attention. */
 function popup(msg: string): void {
 	const text = `${msg}`.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-	execFile("osascript", ["-e", `display alert "Import Sony RAW Photos" message "${text}" as warning`], () => {});
+	// Detached, so the alert outlives this process and a signal sent to its process group.
+	const child = spawn("osascript", ["-e", `display alert "Import Sony RAW Photos" message "${text}" as warning`], {
+		detached: true,
+		stdio: "ignore",
+	});
+	child.on("error", () => {});
+	child.unref();
 }
 
 const program = new Command();
@@ -86,7 +93,7 @@ program
 		);
 		try {
 			const watching = Boolean(opts.watch);
-			const log = watching ? (m: string) => console.log(`[${stamp()}] ${m}`) : console.log;
+			const log = watching ? (m: string) => console.log(`[${formatStamp(new Date())}] ${m}`) : console.log;
 			const importer = new Importer({
 				source: opts.source,
 				dest: opts.dest,
@@ -113,13 +120,29 @@ program
 
 			if (watching) {
 				const ac = new AbortController();
-				const stop = () => {
-					if (ac.signal.aborted) process.exit(130);
-					log("stopping after the current scan (Ctrl-C again to force)");
+				let stopSignal: NodeJS.Signals | undefined;
+				let forced = false;
+				let error: unknown;
+				const stop = (sig: NodeJS.Signals) => {
+					if (ac.signal.aborted) {
+						forced = true;
+						process.exit(130);
+					}
+					stopSignal = sig;
+					log(`received ${sig}; stopping after the current scan (Ctrl-C again to force)`);
 					ac.abort();
 				};
 				process.on("SIGINT", stop);
 				process.on("SIGTERM", stop);
+				// "exit" also covers a forced stop and an uncaught error; SIGKILL can't be reported.
+				process.on("exit", (code) => {
+					const msg = describeExit({ version, signal: stopSignal, forced, code, error });
+					log(msg);
+					popup(`${msg}\n${formatStamp(new Date())}\nNew photos won't be imported until it is started again.`);
+				});
+				process.on("uncaughtExceptionMonitor", (err) => {
+					error = err;
+				});
 				log(
 					`v${version} watching ${opts.source} every ${opts.interval}s; files import after ${opts.settle}s unchanged; next number ${(await new Counter(opts.counterFile).last()) + 1}`,
 				);
