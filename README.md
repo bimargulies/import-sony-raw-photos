@@ -21,7 +21,9 @@ into `<dest>/<date>/stack-NNN/`, where `NNN` comes from a persistent counter (`s
 the DNG counter). Photos outside a pair go in the day folder as usual. In watch mode an open stack
 continues across scans, but not across restarts of the watcher. If a stack is still open when a frame
 arrives on a later day, at least an hour after the stack's last frame, the watcher closes it and shows a
-warning, so the next marker opens a stack instead of closing the forgotten one. Thresholds are in
+warning, so the next marker opens a stack instead of closing the forgotten one. The capture app stamps a
+marker just after the previous photo, possibly days earlier, so when a marker is involved this check uses
+file modification times instead of capture times. Thresholds are in
 `src/blackframe.ts`.
 
 ## Descriptions

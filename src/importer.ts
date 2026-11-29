@@ -7,7 +7,7 @@ import { copyDescription, findSidecars } from "./description.js";
 import { detectBlackFrame } from "./blackframe.js";
 import { checkComplete } from "./completeness.js";
 import { PendingRemovals } from "./removal.js";
-import { stackAbandoned } from "./stack.js";
+import { type StackFrame, stackLeftOpen } from "./stack.js";
 import type { StackStatus } from "./watch-control.js";
 import {
 	DEFAULT_SIDECAR_PREFIX,
@@ -67,6 +67,7 @@ interface Candidate {
 	width?: number;
 	height?: number;
 	blackFrame?: boolean;
+	deliveredMs: number;
 }
 
 async function findArws(dir: string, out: string[] = []): Promise<string[]> {
@@ -100,10 +101,15 @@ async function readCapture(file: string): Promise<Candidate> {
 	const sub = String(row.SubSecTimeOriginal ?? "0").padEnd(3, "0");
 	return {
 		file,
+		deliveredMs: (await fs.stat(file)).mtimeMs,
 		captured: `${row.DateTimeOriginal}.${sub}`,
 		width: row.ImageWidth,
 		height: row.ImageHeight,
 	};
+}
+
+function stackFrame(c: Candidate): StackFrame {
+	return { captured: c.captured, deliveredMs: c.deliveredMs, marker: c.blackFrame === true };
 }
 
 /** dnglab can emit thousands of lines for a corrupt file; keep just the head. */
@@ -147,8 +153,8 @@ export class Importer {
 	private stackDir: string | undefined;
 	/** Photos imported into the current stack so far. */
 	private stackPhotos = 0;
-	/** Capture time of the open stack's latest frame, to notice a stack left open overnight. */
-	private stackLastCapture: string | undefined;
+	/** The open stack's latest frame, to notice a stack left open overnight. */
+	private stackLast: StackFrame | undefined;
 	/** Imported originals whose delete failed; these are retried as deletes, never imported again. */
 	private readonly removals: PendingRemovals;
 
@@ -165,15 +171,18 @@ export class Importer {
 	/** Drop an open stack from an earlier day so the next marker opens a stack instead of closing it. */
 	private abandonStaleStack(c: Candidate): void {
 		const open = this.stackPending || this.stackDir !== undefined;
-		if (!open || !this.stackLastCapture || !stackAbandoned(this.stackLastCapture, c.captured)) return;
+		const last = this.stackLast;
+		if (!open || !last || !stackLeftOpen(last, stackFrame(c))) return;
 		const name = this.stackDir ? path.basename(this.stackDir) : "A stack with no photos";
-		const msg = `${name} was left open from ${this.stackLastCapture.slice(0, 16)} and has been closed. ${path.basename(c.file)} is being treated as outside it.`;
+		const d = new Date(last.deliveredMs);
+		const since = last.marker ? `${localIsoDate(d)} ${d.toTimeString().slice(0, 5)}` : last.captured.slice(0, 16);
+		const msg = `${name} was left open from ${since} and has been closed. ${path.basename(c.file)} is being treated as outside it.`;
 		this.log(`WARNING: ${msg}`);
 		this.opts.warn?.(msg);
 		this.stackPending = false;
 		this.stackDir = undefined;
 		this.stackPhotos = 0;
-		this.stackLastCapture = undefined;
+		this.stackLast = undefined;
 	}
 
 	async scan(now: Date = new Date()): Promise<ImportResult> {
@@ -322,7 +331,7 @@ export class Importer {
 				this.stackPending = !closing;
 				this.stackDir = undefined;
 				this.stackPhotos = 0;
-				this.stackLastCapture = closing ? undefined : c.captured;
+				this.stackLast = closing ? undefined : stackFrame(c);
 				if (opts.dryRun) {
 					log(`would drop marker frame ${c.file} (${closing ? "closes" : "opens"} a stack)`);
 				} else {
@@ -366,7 +375,7 @@ export class Importer {
 				if (destDir !== folder) {
 					await stackCounter.commit(stackSeq);
 					this.stackPhotos++;
-					this.stackLastCapture = c.captured;
+					this.stackLast = stackFrame(c);
 				}
 				// The DNG is in place, so from here a failure must not import this file again.
 				if (!opts.keepOriginals) await this.removals.removeOrRemember(c.file, t);
