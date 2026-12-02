@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { Counter, DEFAULT_COUNTER_FILE } from "./counter.js";
+import { copyCrop } from "./crop.js";
 import { copyDescription, findSidecars } from "./description.js";
 import { detectBlackFrame } from "./blackframe.js";
 import { checkComplete } from "./completeness.js";
@@ -367,6 +368,12 @@ export class Importer {
 				// dnglab drops the description; carry it over from the sidecar .xmp (or the ARW's own fields).
 				const desc = await copyDescription(c.file, tmp);
 				if (desc) log(`description for ${name} from ${path.basename(desc.source)}`);
+				// dnglab drops the camera's crop too; the capture app puts the crop to use (the camera's, or 4x5) in the sidecar.
+				const crop = await copyCrop(c.file, tmp);
+				if (crop) {
+					const { top, left, bottom, right } = crop.crop;
+					log(`crop for ${name} from ${path.basename(crop.source)}: top ${top} left ${left} bottom ${bottom} right ${right}`);
+				}
 				await verifyDng(tmp, c);
 				await fs.mkdir(destDir, { recursive: true });
 				await fs.rename(tmp, target);

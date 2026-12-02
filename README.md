@@ -39,6 +39,15 @@ DNG's IPTC caption, XMP description and EXIF description with exiftool (logged a
 `description for ... from ...`). Photos without a description are left alone. When an ARW is
 imported (and not kept) its sidecar is deleted with it.
 
+## Crops
+
+`dnglab` also drops the camera's aspect-ratio crop (Sony keeps it in private tags), so a DNG opens
+at full sensor size. The importer does not read Sony's tags: if the sidecar carries a Camera Raw
+crop (`crs:HasCrop`, `crs:CropTop`, `crs:CropLeft`, `crs:CropBottom`, `crs:CropRight`,
+`crs:CropAngle`), it is written into the DNG's XMP, where Bridge, Camera Raw and Lightroom apply it
+(logged as `crop for ... from ...`). The capture app writes the camera's crop there, or its 4x5
+frame when that was showing. A sidecar without a usable crop leaves the DNG uncropped.
+
 ## Waiting for sidecars (slow network shares)
 
 On a NAS a big file can take a long time to write, and the folder the watcher sees can lag behind or
